@@ -110,7 +110,11 @@ describe('AdminProfileController', () => {
 
       const moduleFixture: TestingModule = await Test.createTestingModule({
         imports: [
-          ConfigModule.forRoot({ isGlobal: true }),
+          ConfigModule.forRoot({
+            isGlobal: true,
+            ignoreEnvFile: true,
+            load: [() => ({ JWT_SECRET: 'unit-test-jwt-secret' })],
+          }),
           PrismaModule,
           AuthModule,
         ],
