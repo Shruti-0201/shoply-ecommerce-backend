@@ -1,0 +1,216 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  ADMIN
+}
+
+model User {
+  id                   Int                  @id @default(autoincrement())
+  name                 String
+  email                String               @unique
+  password             String
+  role                 Role                 @default(CUSTOMER)
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+  reviews              Review[]
+  orders               Order[]
+  cancelledOrders                Order[]                        @relation("OrderCancelledBy")
+  statusHistoryEntries           OrderStatusHistory[]
+  customerNameHistoryEntries     OrderCustomerNameHistory[]
+  itemCancellationHistoryEntries OrderItemCancellationHistory[]
+}
+
+model Category {
+  id          Int       @id @default(autoincrement())
+  name        String    @unique
+  description String?
+  createdAt   DateTime  @default(now())
+  products    Product[]
+}
+
+model Product {
+  id            Int         @id @default(autoincrement())
+  name          String
+  description   String?
+  price         Decimal     @db.Decimal(10, 2)
+  originalPrice Decimal?    @db.Decimal(10, 2)
+  imageUrl      String?
+  stock         Int         @default(0)
+  categoryId    Int?
+  category      Category?   @relation(fields: [categoryId], references: [id])
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  reviews                        Review[]
+  orderItems                     OrderItem[]
+  itemCancellationHistoryEntries OrderItemCancellationHistory[]
+}
+
+model Review {
+  id        Int      @id @default(autoincrement())
+  rating    Int
+  comment   String?
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId Int
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, productId])
+  @@index([productId])
+  @@index([userId])
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  COD
+  UPI
+  CARD
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+model Order {
+  id                 Int                  @id @default(autoincrement())
+  orderNumber        String               @unique
+  userId             Int
+  user               User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  subtotal                     Decimal                        @db.Decimal(10, 2)
+  deliveryFee                  Decimal                        @db.Decimal(10, 2)
+  appliedDeliveryFee           Decimal?                       @db.Decimal(10, 2)
+  appliedFreeDeliveryThreshold Decimal?                       @db.Decimal(10, 2)
+  total                        Decimal                        @db.Decimal(10, 2)
+  status             OrderStatus          @default(PENDING)
+  paymentMethod      PaymentMethod
+  paymentStatus      PaymentStatus        @default(PENDING)
+  customerName       String
+  customerPhone      String
+  customerEmail      String
+  shippingAddress    String
+  apartment          String?
+  city               String
+  state              String
+  pincode            String
+  cancellationReason String?
+  cancelledAt        DateTime?
+  cancelledByUserId  Int?
+  cancelledByUser    User?                @relation("OrderCancelledBy", fields: [cancelledByUserId], references: [id], onDelete: SetNull)
+  isStockRestored    Boolean              @default(false)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  items                   OrderItem[]
+  statusHistory           OrderStatusHistory[]
+  customerNameHistory     OrderCustomerNameHistory[]
+  itemCancellationHistory OrderItemCancellationHistory[]
+
+  @@index([userId])
+  @@index([cancelledByUserId])
+}
+
+model OrderItem {
+  id                  Int                            @id @default(autoincrement())
+  orderId             Int
+  order               Order                          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId           Int
+  product             Product                        @relation(fields: [productId], references: [id], onDelete: Restrict)
+  productName         String
+  thumbnail           String?
+  price               Decimal                        @db.Decimal(10, 2)
+  quantity            Int
+  cancelledQuantity   Int                            @default(0)
+  cancellationHistory OrderItemCancellationHistory[]
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model OrderStatusHistory {
+  id              Int         @id @default(autoincrement())
+  orderId         Int
+  order           Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  previousStatus  OrderStatus
+  newStatus       OrderStatus
+  changedByUserId Int?
+  changedByUser   User?       @relation(fields: [changedByUserId], references: [id], onDelete: SetNull)
+  reason          String?
+  createdAt       DateTime    @default(now())
+
+  @@index([orderId])
+  @@index([changedByUserId])
+}
+
+model OrderCustomerNameHistory {
+  id              Int      @id @default(autoincrement())
+  orderId         Int
+  order           Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  previousName    String
+  newName         String
+  changedByUserId Int?
+  changedByUser   User?    @relation(fields: [changedByUserId], references: [id], onDelete: SetNull)
+  createdAt       DateTime @default(now())
+
+  @@index([orderId])
+  @@index([changedByUserId])
+}
+
+model OrderItemCancellationHistory {
+  id                  Int       @id @default(autoincrement())
+  orderId             Int
+  order               Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderItemId         Int
+  orderItem           OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  productId           Int
+  product             Product   @relation(fields: [productId], references: [id], onDelete: Restrict)
+  productNameSnapshot String
+  unitPrice           Decimal   @db.Decimal(10, 2)
+  cancelledQuantity   Int
+  reason              String
+  changedByUserId     Int?
+  changedByUser       User?     @relation(fields: [changedByUserId], references: [id], onDelete: SetNull)
+  createdAt           DateTime  @default(now())
+
+  @@index([orderId])
+  @@index([orderItemId])
+  @@index([productId])
+  @@index([changedByUserId])
+}
+
+model StoreSettings {
+  id                    Int             @id @default(1)
+  storeName             String          @default("Shoply")
+  supportEmail          String?
+  supportPhone          String?
+  storeAddress          String?
+  deliveryFee           Int             @default(99)
+  freeDeliveryThreshold Int             @default(1000)
+  enabledPaymentMethods PaymentMethod[] @default([COD, UPI, CARD])
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+}

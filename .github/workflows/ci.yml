@@ -1,0 +1,104 @@
+name: Shoply Backend CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Lint, Unit, Prisma QA E2E & Build
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: shoply_qa
+          POSTGRES_USER: shoply_ci
+          POSTGRES_PASSWORD: shoply_ci_ephemeral_pg_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U shoply_ci -d shoply_qa"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      SHOPLY_ENV_FILE: .env.test
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Create ephemeral CI .env.test targeting shoply_qa
+        run: |
+          cat <<'EOF' > .env.test
+          DATABASE_URL="postgresql://shoply_ci:shoply_ci_ephemeral_pg_password@localhost:5432/shoply_qa?schema=public"
+          JWT_SECRET="shoply_ci_ephemeral_jwt_secret_key_not_for_production_2026"
+          JWT_EXPIRES_IN="7d"
+          SHOPLY_ENV_FILE=".env.test"
+          ADMIN_NAME="Shoply QA Administrator"
+          ADMIN_EMAIL="qa.admin@shoply.test"
+          ADMIN_PASSWORD="ShoplyCiAdminPass2026!"
+          QA_ADMIN_NAME="Shoply QA Administrator"
+          QA_ADMIN_EMAIL="qa.admin@shoply.test"
+          QA_ADMIN_PASSWORD="ShoplyCiAdminPass2026!"
+          QA_CUSTOMER_NAME="Shoply QA Customer"
+          QA_CUSTOMER_EMAIL="qa.customer@shoply.test"
+          QA_CUSTOMER_PASSWORD="ShoplyCiCustPass2026!"
+          QA_CUSTOMER2_NAME="Shoply QA Customer Two"
+          QA_CUSTOMER2_EMAIL="qa.customer2@shoply.test"
+          QA_CUSTOMER2_PASSWORD="ShoplyCiCustPass2026!"
+          EOF
+          chmod 600 .env.test
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Verify active QA PostgreSQL database is shoply_qa
+        run: npm run qa:verify-db
+
+      - name: Deploy Prisma migrations to disposable shoply_qa
+        run: npm run qa:migrate
+
+      - name: Seed deterministic QA fixtures into shoply_qa
+        run: npm run qa:seed
+
+      - name: Run Oxlint
+        run: npm run lint
+
+      - name: Run backend unit tests
+        run: npm test
+
+      - name: Run backend E2E tests against shoply_qa
+        run: npm run test:e2e
+
+      - name: Validate Prisma schema
+        run: npx prisma validate
+
+      - name: Run TypeScript typecheck
+        run: npx tsc --noEmit
+
+      - name: Run NestJS production build
+        run: npm run build
+
+      - name: Remove ephemeral .env.test
+        if: always()
+        run: rm -f .env.test
